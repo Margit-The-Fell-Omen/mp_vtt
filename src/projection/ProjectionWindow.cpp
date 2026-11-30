@@ -212,6 +212,7 @@ bool ProjectionWindow::open(int monitorIndex) {
 
     if (!m_renderer.initialize()) {
         std::fprintf(stderr, "Failed to initialize projection renderer.\n");
+        m_renderer.shutdown();
         GLFWwindow* win = static_cast<GLFWwindow*>(m_window);
         m_window = nullptr;
         glfwDestroyWindow(win);

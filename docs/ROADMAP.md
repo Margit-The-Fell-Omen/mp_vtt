@@ -141,15 +141,14 @@ These are current limitations, not necessarily the next tasks:
 - Windows build support is implemented but has not been validated on Windows
   hardware.
 - Android builds a debug APK but has not been runtime-validated; SAF folder
-  access is implemented, while Presentation projection is still pending. The
-  plan is in [CROSS_PLATFORM.md](CROSS_PLATFORM.md).
+  access and Presentation projection are implemented. The plan is in
+  [CROSS_PLATFORM.md](CROSS_PLATFORM.md).
 - The File menu advertises `Ctrl+N` for a new note, but the shortcut is not
   wired yet.
 - Notes can only rename/delete files, not directories.
 - No search, backlinks, or wiki-link navigation in notes.
 - No autosave for notes; unsaved changes are only handled by the save button
   and the switch/quit prompt.
-- Markdown image texture cache is unbounded.
 - Projection transforms are session-only and reset when switching images.
 - Projection monitor targeting relies on EWMH and has a Hyprland-specific
   fallback; other compositors may still need attention.
@@ -181,10 +180,11 @@ The full design and acceptance criteria are in
    - App-private database, `imgui.ini`, default notes/images folders, and
      SAF tree selection with persisted URI grants.
    - `minSdk` 26; sideloaded `arm64-v8a` / `x86_64` debug APK builds.
-4. **Android projection**
+4. **Android projection** (implemented)
    - Android `Presentation` + `SurfaceView` + EGL, reusing
      `ProjectionRenderer`.
-   - External-display enumeration and graceful fallback when none is available.
+   - External-display enumeration, auto-start on launch, hotplug handling, and
+     graceful fallback when no presentation display is available.
 5. **CI and packaging** (implemented)
    - GitHub Actions matrix for Linux, Windows, and Android.
    - Tag/manual-dispatch releases attach Linux, Windows, and Android artifacts.

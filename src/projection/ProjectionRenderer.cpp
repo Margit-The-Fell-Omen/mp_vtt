@@ -328,7 +328,11 @@ void ProjectionRenderer::render(int width, int height, const Image* image,
 
     // With no image the surface is just black; show how to get out of it.
     if (!image && !blackout) {
+#if defined(__ANDROID__)
+        static char hint[] = "Adventure Board: choose an image to project";
+#else
         static char hint[] = "Press Esc or click to close projection";
+#endif
         static char textBuf[kMaxHintQuads * 4 * 16];
         int quads = stb_easy_font_print(12.0f, 28.0f, hint, nullptr, textBuf,
                                         sizeof(textBuf));

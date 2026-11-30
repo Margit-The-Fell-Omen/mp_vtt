@@ -20,9 +20,9 @@ fonts) and has a CI build job, but has not been validated on Windows hardware
 yet.
 
 Android now has a native NativeActivity/EGL host, soft-keyboard bridge, embedded
-fonts, app-private notes/images defaults, and SAF folder selection. It builds a
-signed debug APK with the NDK. Runtime validation on a device/emulator is still
-pending, and Presentation-based projection is not implemented yet.
+fonts, app-private notes/images defaults, SAF folder selection, and automatic
+Presentation-based external-display projection. It builds a signed debug APK
+with the NDK. Runtime validation on a device/emulator is still pending.
 
 The shared core uses a `Storage` abstraction and platform helpers so the same
 notes, initiative, theme, and database code runs on every platform.
@@ -255,9 +255,9 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details.
 - Windows build support is implemented but not validated on Windows hardware
   yet.
 - Android builds an APK but has not been runtime-validated. Second-screen
-  projection is still pending; notes/images can use app-private storage or
-  user-selected SAF folders. The plan is in
-  [docs/CROSS_PLATFORM.md](docs/CROSS_PLATFORM.md).
+  projection auto-starts when the device exposes a presentation display; on
+  mirror-only HDMI/cast setups it still needs OS/OEM desktop-mode support.
+  Notes/images can use app-private storage or user-selected SAF folders.
 - No automated tests yet; Linux, Windows, and Android build jobs exist.
 
 ## Third-party components

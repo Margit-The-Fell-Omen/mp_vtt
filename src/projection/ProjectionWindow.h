@@ -16,6 +16,7 @@ namespace ab {
 
 // A separate fullscreen window (second monitor/TV) that projects an image.
 // Owns its own GLFW window + OpenGL context, independent of the main UI.
+// On Android it renders into a Presentation surface on an external display.
 class ProjectionWindow {
 public:
     ~ProjectionWindow();
@@ -23,7 +24,13 @@ public:
     // Opens a fullscreen window on the given monitor index.
     bool open(int monitorIndex);
     void close();
-    bool isOpen() const { return m_window != nullptr; }
+    bool isOpen() const {
+#if defined(__ANDROID__)
+        return m_open;
+#else
+        return m_window != nullptr;
+#endif
+    }
 
     // Sets the image to display (uploads the texture when content changes).
     void showImage(const std::shared_ptr<Image>& image);
@@ -69,6 +76,19 @@ private:
     int m_rotation = 0;          // quarter turns clockwise
     bool m_flipH = false;
     bool m_flipV = false;
+
+#if defined(__ANDROID__)
+    void teardownProjection();
+    bool setupProjection(void* display);
+    void processSurfaceUpdates();
+
+    bool m_open = false;
+    void* m_nativeWindow = nullptr;   // ANativeWindow*, owned by render thread
+    void* m_eglDisplay = nullptr;     // EGLDisplay
+    void* m_eglContext = nullptr;     // EGLContext
+    void* m_eglSurface = nullptr;     // EGLSurface
+    unsigned long long m_surfaceGeneration = 0;
+#endif
 
     ProjectionRenderer m_renderer;
 };

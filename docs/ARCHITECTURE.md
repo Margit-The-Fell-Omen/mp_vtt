@@ -37,7 +37,9 @@ Android host status:
 
 - `src/platform/android/android_main.cpp` implements NativeActivity, EGL,
   ImGui Android input, soft keyboard/Unicode JNI, and app lifecycle.
-- `ProjectionWindowAndroid.cpp` is a stub; `Presentation` projection is pending.
+- `ProjectionWindowAndroid.cpp` renders into a `Presentation` `SurfaceView`
+  through a native EGL context and auto-starts when a presentation display is
+  available.
 - Notes/images default to app-private `notes/` and `images/` directories.
 - SAF folder picking is implemented; full device validation is still pending.
 
@@ -106,7 +108,7 @@ src/
     android/
       android_main.cpp     NativeActivity + EGL + soft keyboard host
       AndroidStorage.{h,cpp} SAF + app-private routing storage
-      ProjectionWindowAndroid.cpp  projection stub (Presentation pending)
+      ProjectionWindowAndroid.cpp  Presentation surface + EGL projection
   projection/
     ImageStore.{h,cpp}     image folder scan + stb_image decoding
     ProjectionRenderer.{h,cpp} shared image quad, transforms, hint text
@@ -120,7 +122,7 @@ third_party/
 ```
 
 The Android Gradle project lives in `android/` and builds the shared library
-with the NDK. SAF storage is implemented; Presentation projection is still pending.
+with the NDK. SAF storage and Presentation projection are implemented.
 
 ## Application lifecycle
 
@@ -213,7 +215,7 @@ a pending selection. Saving writes through `NoteManager::write`.
 
 Preview uses `MarkdownRenderer::render()`, which is a thin wrapper around the
 vendored `imgui_md` renderer and MD4C. Relative images resolve against the
-note's parent location through `Storage` and are uploaded once into a
+note's parent location through `Storage` and are uploaded once into a bounded
 process-wide GL texture cache keyed by the opaque location. External URLs open
 through `platform::openUrl()`.
 
@@ -271,11 +273,13 @@ handles this in layers:
 X11/Xinerama support is optional at build time (`AB_HAVE_X11`,
 `AB_HAVE_XINERAMA`); without it the code falls back to GLFW behavior.
 
-On Android there is no GLFW monitor list or second desktop window. The current
-`ProjectionWindowAndroid.cpp` is a compile-able stub; the planned backend will
-enumerate outputs through `DisplayManager` and render into a `Presentation`
-`Surface` with EGL, reusing the shared projection renderer. Until then,
-projection is desktop-only.
+On Android there is no GLFW monitor list or second desktop window. The Java
+host enumerates `DISPLAY_CATEGORY_PRESENTATION` outputs through `DisplayManager`,
+shows a `Presentation` with a `SurfaceView`, and forwards the surface to native
+code. `ProjectionWindowAndroid.cpp` creates a separate EGL context/window
+surface for that surface and reuses the shared projection renderer; the main
+NativeActivity surface is left untouched. The projection auto-starts on launch
+when a presentation display is available and is recreated on hotplug.
 
 Input: the projection window has key and mouse-button callbacks. Esc or any
 mouse press sets a close request, which `Application::newFrame()` consumes.

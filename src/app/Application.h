@@ -95,6 +95,7 @@ private:
     bool m_editorDirty = false;
     bool m_notesEditorOpen = true;   // type window visible in Notes panel
     bool m_notesPreviewOpen = true;  // render view visible in Notes panel
+    bool m_clearImageCachePending = false;
 
     // Editor selection/cursor (byte offsets) + pending wrap application.
     int m_editorSelStart = 0;

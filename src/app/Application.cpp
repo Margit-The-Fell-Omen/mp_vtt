@@ -376,6 +376,7 @@ void Application::shutdownGraphics() {
         glfwMakeContextCurrent(static_cast<GLFWwindow*>(m_window));
     }
     m_projection.close();
+    MarkdownRenderer::clearImageCache();
 
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
@@ -399,6 +400,7 @@ void Application::openNotesFolder(const fs::path& path) {
     m_project.setRootPath(platform::pathToUtf8(path));
     m_notes.rescan(path);
     m_reopenRoot = platform::pathToUtf8(path);
+    m_clearImageCachePending = true;
     m_selectedPath.clear();
     m_editorBuffer.clear();
     m_editorDirty = false;
@@ -410,6 +412,7 @@ void Application::closeNotesFolder() {
     m_reopenRoot = m_project.rootPath();
     m_project.setRootPath("");
     m_notes.rescan("");
+    m_clearImageCachePending = true;
     m_selectedPath.clear();
     m_editorBuffer.clear();
     m_editorDirty = false;
@@ -1154,7 +1157,8 @@ void Application::drawProjectionPanel() {
 
     // Monitor + open/close + blackout.
 #if defined(__ANDROID__)
-    ImGui::TextDisabled("External display projection is not available yet.");
+    ImGui::TextDisabled(
+        "Uses the first available external presentation display.");
 #else
     int monitorCount = 0;
     GLFWmonitor** monitors = glfwGetMonitors(&monitorCount);
@@ -1562,6 +1566,11 @@ bool Application::drawFolderPicker(const char* title, std::string& out) {
 }
 
 void Application::draw() {
+    if (m_clearImageCachePending) {
+        MarkdownRenderer::clearImageCache();
+        m_clearImageCachePending = false;
+    }
+
     // Host window covering the *work* area only, so content stays clear of
     // the OS navbar / taskbar and doesn't render underneath it.
     ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -1858,13 +1867,39 @@ bool Application::initAndroid(void* nativeWindow) {
     g_nativeWindow = static_cast<ANativeWindow*>(nativeWindow);
     ANativeWindow_acquire(g_nativeWindow);
 
+    bool displayInitialized = false;
+    auto fail = [&]() {
+        if (g_eglDisplay != EGL_NO_DISPLAY) {
+            if (displayInitialized) {
+                eglMakeCurrent(g_eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE,
+                               EGL_NO_CONTEXT);
+                if (g_eglSurface != EGL_NO_SURFACE) {
+                    eglDestroySurface(g_eglDisplay, g_eglSurface);
+                    g_eglSurface = EGL_NO_SURFACE;
+                }
+                if (g_eglContext != EGL_NO_CONTEXT) {
+                    eglDestroyContext(g_eglDisplay, g_eglContext);
+                    g_eglContext = EGL_NO_CONTEXT;
+                }
+                eglTerminate(g_eglDisplay);
+            }
+            g_eglDisplay = EGL_NO_DISPLAY;
+        }
+        if (g_nativeWindow) {
+            ANativeWindow_release(g_nativeWindow);
+            g_nativeWindow = nullptr;
+        }
+        return false;
+    };
+
     g_eglDisplay = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     if (g_eglDisplay == EGL_NO_DISPLAY) {
-        return false;
+        return fail();
     }
     if (eglInitialize(g_eglDisplay, nullptr, nullptr) != EGL_TRUE) {
-        return false;
+        return fail();
     }
+    displayInitialized = true;
 
     const EGLint configAttrs[] = {
         EGL_BLUE_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_RED_SIZE, 8,
@@ -1873,7 +1908,7 @@ bool Application::initAndroid(void* nativeWindow) {
     if (eglChooseConfig(g_eglDisplay, configAttrs, nullptr, 0,
                         &configCount) != EGL_TRUE ||
         configCount == 0) {
-        return false;
+        return fail();
     }
     EGLConfig config = nullptr;
     eglChooseConfig(g_eglDisplay, configAttrs, &config, 1, &configCount);
@@ -1885,17 +1920,17 @@ bool Application::initAndroid(void* nativeWindow) {
     g_eglContext =
         eglCreateContext(g_eglDisplay, config, EGL_NO_CONTEXT, contextAttrs);
     if (g_eglContext == EGL_NO_CONTEXT) {
-        return false;
+        return fail();
     }
     g_eglSurface = eglCreateWindowSurface(
         g_eglDisplay, config,
         reinterpret_cast<EGLNativeWindowType>(g_nativeWindow), nullptr);
     if (g_eglSurface == EGL_NO_SURFACE) {
-        return false;
+        return fail();
     }
     if (eglMakeCurrent(g_eglDisplay, g_eglSurface, g_eglSurface,
                        g_eglContext) != EGL_TRUE) {
-        return false;
+        return fail();
     }
 
     IMGUI_CHECKVERSION();
@@ -1914,6 +1949,9 @@ bool Application::initAndroid(void* nativeWindow) {
 
     ImGui_ImplAndroid_Init(g_nativeWindow);
     ImGui_ImplOpenGL3_Init("#version 300 es");
+
+    // Show the projection on an external display automatically at startup.
+    m_projection.open(0);
     return true;
 }
 
@@ -1939,6 +1977,8 @@ void Application::frameAndroid() {
     draw();
     ImGui::Render();
 
+    m_projection.render();
+
     EGLint width = 0;
     EGLint height = 0;
     eglQuerySurface(g_eglDisplay, g_eglSurface, EGL_WIDTH, &width);
@@ -1956,7 +1996,13 @@ void Application::frameAndroid() {
 
 void Application::shutdownAndroid() {
     saveWindowState();
+    if (g_eglDisplay != EGL_NO_DISPLAY && g_eglSurface != EGL_NO_SURFACE &&
+        g_eglContext != EGL_NO_CONTEXT) {
+        eglMakeCurrent(g_eglDisplay, g_eglSurface, g_eglSurface, g_eglContext);
+    }
+    m_projection.close();
     if (ImGui::GetCurrentContext()) {
+        MarkdownRenderer::clearImageCache();
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplAndroid_Shutdown();
         ImGui::DestroyContext();

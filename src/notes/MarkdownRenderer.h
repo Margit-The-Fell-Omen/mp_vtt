@@ -16,6 +16,9 @@ public:
     static void render(const std::string& markdown,
                        const std::filesystem::path& baseDir,
                        Storage& storage);
+
+    // Releases cached inline-image GPU textures. Requires a current GL context.
+    static void clearImageCache();
 };
 
 }  // namespace ab

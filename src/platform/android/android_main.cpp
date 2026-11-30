@@ -16,84 +16,97 @@ android_app* g_app = nullptr;
 ab::Application* g_application = nullptr;
 bool g_initialized = false;
 
-int showSoftKeyboardInput() {
-    JavaVM* javaVm = g_app->activity->vm;
+struct ScopedJniEnv {
+    JavaVM* vm = nullptr;
     JNIEnv* env = nullptr;
     bool attached = false;
-    const jint envResult =
-        javaVm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
-    if (envResult == JNI_EDETACHED) {
-        if (javaVm->AttachCurrentThread(&env, nullptr) != JNI_OK) {
-            return -1;
+
+    ScopedJniEnv() {
+        if (!g_app || !g_app->activity || !g_app->activity->vm) {
+            return;
         }
-        attached = true;
-    } else if (envResult != JNI_OK) {
+        vm = g_app->activity->vm;
+        JNIEnv* local = nullptr;
+        const jint result =
+            vm->GetEnv(reinterpret_cast<void**>(&local), JNI_VERSION_1_6);
+        if (result == JNI_OK) {
+            env = local;
+        } else if (result == JNI_EDETACHED) {
+            if (vm->AttachCurrentThread(&local, nullptr) == JNI_OK) {
+                env = local;
+                attached = true;
+            }
+        }
+    }
+
+    ~ScopedJniEnv() {
+        if (attached && vm) {
+            vm->DetachCurrentThread();
+        }
+    }
+
+    explicit operator bool() const { return env != nullptr; }
+};
+
+void clearException(JNIEnv* env) {
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+    }
+}
+
+jmethodID findMethod(JNIEnv* env, jclass clazz, const char* name,
+                     const char* signature) {
+    jmethodID method = env->GetMethodID(clazz, name, signature);
+    if (!method) {
+        clearException(env);
+    }
+    return method;
+}
+
+int callKeyboardMethod(const char* name) {
+    ScopedJniEnv scope;
+    if (!scope || !g_app || !g_app->activity || !g_app->activity->clazz) {
         return -1;
     }
+    JNIEnv* env = scope.env;
     jclass clazz = env->GetObjectClass(g_app->activity->clazz);
     if (!clazz) {
+        clearException(env);
         return -2;
     }
-    jmethodID method = env->GetMethodID(clazz, "showSoftInput", "()V");
+    jmethodID method = findMethod(env, clazz, name, "()V");
     if (!method) {
+        env->DeleteLocalRef(clazz);
         return -3;
     }
     env->CallVoidMethod(g_app->activity->clazz, method);
-    if (attached) {
-        javaVm->DetachCurrentThread();
-    }
+    clearException(env);
+    env->DeleteLocalRef(clazz);
     return 0;
+}
+
+int showSoftKeyboardInput() {
+    return callKeyboardMethod("showSoftInput");
 }
 
 int hideSoftKeyboardInput() {
-    JavaVM* javaVm = g_app->activity->vm;
-    JNIEnv* env = nullptr;
-    bool attached = false;
-    const jint envResult =
-        javaVm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
-    if (envResult == JNI_EDETACHED) {
-        if (javaVm->AttachCurrentThread(&env, nullptr) != JNI_OK) {
-            return -1;
-        }
-        attached = true;
-    } else if (envResult != JNI_OK) {
-        return -1;
-    }
-    jclass clazz = env->GetObjectClass(g_app->activity->clazz);
-    if (!clazz) {
-        return -2;
-    }
-    jmethodID method = env->GetMethodID(clazz, "hideSoftInput", "()V");
-    if (!method) {
-        return -3;
-    }
-    env->CallVoidMethod(g_app->activity->clazz, method);
-    if (attached) {
-        javaVm->DetachCurrentThread();
-    }
-    return 0;
+    return callKeyboardMethod("hideSoftInput");
 }
 
 int pollUnicodeChars() {
-    JavaVM* javaVm = g_app->activity->vm;
-    JNIEnv* env = nullptr;
-    bool attached = false;
-    const jint envResult =
-        javaVm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
-    if (envResult == JNI_EDETACHED) {
-        if (javaVm->AttachCurrentThread(&env, nullptr) != JNI_OK) {
-            return -1;
-        }
-        attached = true;
-    } else if (envResult != JNI_OK) {
+    ScopedJniEnv scope;
+    if (!scope || !g_app || !g_app->activity || !g_app->activity->clazz) {
         return -1;
     }
+    JNIEnv* env = scope.env;
     jclass clazz = env->GetObjectClass(g_app->activity->clazz);
     if (!clazz) {
+        clearException(env);
         return -2;
     }
-    jmethodID method = env->GetMethodID(clazz, "pollUnicodeChar", "()I");
+    jmethodID method = findMethod(env, clazz, "pollUnicodeChar", "()I");
     if (!method) {
+        env->DeleteLocalRef(clazz);
         return -3;
     }
     ImGuiIO& io = ImGui::GetIO();
@@ -102,9 +115,8 @@ int pollUnicodeChars() {
            0) {
         io.AddInputCharacter(static_cast<unsigned int>(character));
     }
-    if (attached) {
-        javaVm->DetachCurrentThread();
-    }
+    clearException(env);
+    env->DeleteLocalRef(clazz);
     return 0;
 }
 

@@ -31,12 +31,66 @@ struct ImageCacheEntry {
     ImTextureID texture = 0;
     int width = 0;
     int height = 0;
+    int lastUsedFrame = 0;
 };
+
+constexpr size_t kMaxCachedImages = 64;
+constexpr size_t kMaxCacheBytes = 64u * 1024u * 1024u;
+constexpr int kCacheGraceFrames = 2;
+
+std::unordered_map<std::string, ImageCacheEntry>& imageCache() {
+    static std::unordered_map<std::string, ImageCacheEntry> cache;
+    return cache;
+}
+
+size_t cacheEntryBytes(const ImageCacheEntry& entry) {
+    return static_cast<size_t>(entry.width) * static_cast<size_t>(entry.height) *
+           4u;
+}
+
+void evictImageCache() {
+    auto& cache = imageCache();
+    const int frame = ImGui::GetFrameCount();
+    const int cutoff = frame - kCacheGraceFrames;
+
+    auto overBudget = [&cache]() {
+        if (cache.size() > kMaxCachedImages) {
+            return true;
+        }
+        size_t total = 0;
+        for (const auto& item : cache) {
+            total += cacheEntryBytes(item.second);
+        }
+        return total > kMaxCacheBytes;
+    };
+
+    while (!cache.empty() && overBudget()) {
+        auto victim = cache.end();
+        for (auto it = cache.begin(); it != cache.end(); ++it) {
+            if (it->second.lastUsedFrame >= cutoff) {
+                continue;
+            }
+            if (victim == cache.end() ||
+                it->second.lastUsedFrame < victim->second.lastUsedFrame) {
+                victim = it;
+            }
+        }
+        if (victim == cache.end()) {
+            break;
+        }
+        unsigned int texture =
+            static_cast<unsigned int>(victim->second.texture);
+        if (texture) {
+            glDeleteTextures(1, &texture);
+        }
+        cache.erase(victim);
+    }
+}
 
 ImageCacheEntry* loadImageCache(const std::string& rawUrl,
                                 const fs::path& baseDir,
                                 Storage& storage) {
-    static std::unordered_map<std::string, ImageCacheEntry> cache;
+    auto& cache = imageCache();
 
     if (rawUrl.empty()) {
         return nullptr;
@@ -60,6 +114,7 @@ ImageCacheEntry* loadImageCache(const std::string& rawUrl,
 
     auto it = cache.find(key);
     if (it != cache.end()) {
+        it->second.lastUsedFrame = ImGui::GetFrameCount();
         return &it->second;
     }
 
@@ -98,8 +153,10 @@ ImageCacheEntry* loadImageCache(const std::string& rawUrl,
     entry.texture = static_cast<ImTextureID>(gltex);
     entry.width = w;
     entry.height = h;
-    cache[key] = entry;
-    return &cache[key];
+    entry.lastUsedFrame = ImGui::GetFrameCount();
+    auto inserted = cache.emplace(key, entry);
+    evictImageCache();
+    return &inserted.first->second;
 }
 
 // Renderer implementation built on imgui_md (MD4C-backed).
@@ -220,7 +277,19 @@ private:
 
 void MarkdownRenderer::render(const std::string& markdown,
                               const fs::path& baseDir, Storage& storage) {
+    evictImageCache();
     Renderer::Render(markdown, baseDir, storage);
+}
+
+void MarkdownRenderer::clearImageCache() {
+    auto& cache = imageCache();
+    for (auto& item : cache) {
+        unsigned int texture = static_cast<unsigned int>(item.second.texture);
+        if (texture) {
+            glDeleteTextures(1, &texture);
+        }
+    }
+    cache.clear();
 }
 
 }  // namespace ab

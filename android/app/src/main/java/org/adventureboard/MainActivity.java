@@ -5,10 +5,15 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
+import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.DocumentsContract;
+import android.view.Display;
 import android.view.KeyEvent;
+import android.view.Surface;
 import android.view.inputmethod.InputMethodManager;
 
 import java.io.ByteArrayOutputStream;
@@ -27,10 +32,143 @@ public class MainActivity extends NativeActivity {
     private volatile int pendingFolderKind = -1;
     private volatile String pendingFolderUri = null;
 
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private DisplayManager displayManager;
+    private DisplayManager.DisplayListener displayListener;
+    private ProjectionPresentation projectionPresentation;
+    private boolean projectionRequested;
+
+    public static native void nativeProjectionSurfaceCreated(Surface surface);
+    public static native void nativeProjectionSurfaceDestroyed();
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         sResolver = getContentResolver();
+        displayManager =
+            (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
         super.onCreate(savedInstanceState);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (projectionRequested) {
+            ensureDisplayListener();
+            showProjection(findPresentationDisplay());
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (displayManager != null && displayListener != null) {
+            displayManager.unregisterDisplayListener(displayListener);
+            displayListener = null;
+        }
+        projectionRequested = false;
+        dismissProjection();
+        super.onDestroy();
+    }
+
+    public void startProjection() {
+        runOnUiThread(() -> {
+            projectionRequested = true;
+            ensureDisplayListener();
+            showProjection(findPresentationDisplay());
+        });
+    }
+
+    public void stopProjection() {
+        runOnUiThread(() -> {
+            projectionRequested = false;
+            dismissProjection();
+        });
+    }
+
+    private void ensureDisplayListener() {
+        if (displayManager == null) {
+            displayManager =
+                (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
+        }
+        if (displayManager == null || displayListener != null) {
+            return;
+        }
+        displayListener = new DisplayManager.DisplayListener() {
+            @Override
+            public void onDisplayAdded(int displayId) {
+                if (projectionRequested) {
+                    showProjection(findPresentationDisplay());
+                }
+            }
+
+            @Override
+            public void onDisplayRemoved(int displayId) {
+                if (projectionPresentation != null
+                        && projectionPresentation.getDisplay().getDisplayId()
+                            == displayId) {
+                    dismissProjection();
+                }
+                if (projectionRequested) {
+                    showProjection(findPresentationDisplay());
+                }
+            }
+
+            @Override
+            public void onDisplayChanged(int displayId) {
+            }
+        };
+        displayManager.registerDisplayListener(displayListener, mainHandler);
+    }
+
+    private Display findPresentationDisplay() {
+        if (displayManager == null) {
+            return null;
+        }
+        for (Display display : displayManager.getDisplays(
+                 DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
+            if (display.getDisplayId() != Display.DEFAULT_DISPLAY
+                    && (display.getFlags() & Display.FLAG_PRESENTATION) != 0) {
+                return display;
+            }
+        }
+        for (Display display : displayManager.getDisplays()) {
+            if (display.getDisplayId() != Display.DEFAULT_DISPLAY
+                    && (display.getFlags() & Display.FLAG_PRESENTATION) != 0) {
+                return display;
+            }
+        }
+        return null;
+    }
+
+    private void showProjection(Display display) {
+        if (display == null) {
+            return;
+        }
+        if (projectionPresentation != null) {
+            if (projectionPresentation.isShowing()
+                    && projectionPresentation.getDisplay().getDisplayId()
+                        == display.getDisplayId()) {
+                return;
+            }
+            dismissProjection();
+        }
+        try {
+            Context displayContext = createDisplayContext(display);
+            projectionPresentation =
+                new ProjectionPresentation(displayContext, display);
+            projectionPresentation.show();
+        } catch (RuntimeException e) {
+            projectionPresentation = null;
+        }
+    }
+
+    private void dismissProjection() {
+        if (projectionPresentation != null) {
+            try {
+                projectionPresentation.dismiss();
+            } catch (RuntimeException ignored) {
+            }
+            projectionPresentation = null;
+        }
     }
 
     public void showSoftInput() {

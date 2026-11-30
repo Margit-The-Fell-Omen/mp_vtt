@@ -1,11 +1,11 @@
 # Cross-platform plan: Windows and Android
 
-> Status: **Phase 1–2 implemented; Phase 3 in progress.** Linux is still the
+> Status: **Phase 1–2 implemented; Phase 3–4 in progress.** Linux is still the
 > validated runtime platform. Windows build support and the shared Android
 > seams are in place. Android now builds a signed debug APK with the NDK and
 > has a NativeActivity/EGL host, soft keyboard, embedded bundled fonts,
-> app-private defaults, and SAF folder storage. Runtime validation and
-> Presentation projection are still pending.
+> app-private defaults, SAF folder storage, and Presentation projection.
+> Runtime validation is still pending.
 
 ## Goals
 
@@ -200,9 +200,7 @@ Exit: APK installs; SAF folders persist across restarts; note tree, create,
 rename, delete, editing/saving, inline images, initiative, rotation, resume, and
 the soft keyboard all work.
 
-### Phase 4 — Android second-screen projection
-
-Target: about 1–2 weeks. Highest-risk phase.
+### Phase 4 — Android second-screen projection (implemented)
 
 1. Android `Presentation` (Java/Kotlin)
    - Enumerate outputs with `DisplayManager.getDisplays(
@@ -214,10 +212,9 @@ Target: about 1–2 weeks. Highest-risk phase.
      window surface/context.
    - Reuse `ProjectionRenderer` for texture upload, aspect-fit, rotation,
      mirroring, blackout, and the hint text.
-   - Replace desktop monitor enumeration with a shared display list.
-3. UX
-   - Show available external displays or “No external display”.
-   - Back/touch closes the projection.
+3. Lifecycle
+   - Start automatically on launch; listen for display hotplug.
+   - Close from the Projection panel; recover cleanly from surface loss.
    - Transforms remain session-only.
 
 Exit: the image projects to a real second display; transforms and blackout work;
@@ -241,7 +238,7 @@ the main UI context survives; surface loss and recreation recover cleanly.
 | --- | --- | --- | --- |
 | Windowing | GLFW / X11 or Wayland | GLFW / WGL | NativeActivity + EGL |
 | Graphics | OpenGL 3.3 core | OpenGL 3.3 core | OpenGL ES 3 |
-| Projection | GLFW fullscreen window | GLFW fullscreen window | Presentation API + Surface (pending) |
+| Projection | GLFW fullscreen window | GLFW fullscreen window | Presentation API + Surface |
 | Notes/images | Filesystem paths | Filesystem paths | SAF tree URIs |
 | App data | `~/.adventureboard` | `~/.adventureboard` | App internal storage |
 | URL opening | `xdg-open` | `ShellExecuteW` | Android `Intent` (planned) |
@@ -266,7 +263,7 @@ These must not change between platforms:
 | --- | --- |
 | SAF traversal is slow on large trees | Query `DocumentsContract` directly, cache URIs, reuse results per rescan |
 | GL context loss on rotation/background | Separate core state from graphics lifecycle; recreate graphics safely |
-| Presentation API unavailable on some devices | Detect through `DisplayManager`; show a clear message |
+| Presentation API unavailable on some devices | Detect through `DisplayManager`; listen for display hotplug and keep the main UI usable |
 | JNI surface/thread lifetime bugs | Keep UI and surface calls on the Android main thread; acquire/release `ANativeWindow` carefully |
 | Linux regression during refactor | Land Phase 2 behind the desktop implementation first; smoke-test notes, images, and projection |
 | Soft keyboard and Unicode gaps | Reuse ImGui’s Android JNI flow for show/hide and Unicode polling |

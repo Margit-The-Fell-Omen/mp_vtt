@@ -238,6 +238,30 @@ bool callBool1(const char* name, const char* signature,
     return result == JNI_TRUE;
 }
 
+void callInstanceVoid0(const char* name) {
+    JniScope scope;
+    if (!scope) {
+        return;
+    }
+    JNIEnv* env = scope.env;
+    jclass cls = env->GetObjectClass(g_activity->clazz);
+    if (!cls) {
+        clearException(env);
+        return;
+    }
+    jmethodID method = env->GetMethodID(cls, name, "()V");
+    if (!method) {
+        clearException(env);
+        env->DeleteLocalRef(cls);
+        return;
+    }
+    env->CallVoidMethod(g_activity->clazz, method);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+    }
+    env->DeleteLocalRef(cls);
+}
+
 std::vector<std::string> callListChildren(const std::string& tree,
                                           const std::string& document) {
     std::vector<std::string> out;
@@ -745,6 +769,10 @@ bool androidPollFolderPick(std::string& uri, int& kind) {
     kind = std::atoi(text.substr(0, separator).c_str());
     uri = text.substr(separator + 1);
     return !uri.empty();
+}
+
+void androidSetProjectionEnabled(bool enabled) {
+    callInstanceVoid0(enabled ? "startProjection" : "stopProjection");
 }
 
 }  // namespace platform
